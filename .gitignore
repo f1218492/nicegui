@@ -1,12 +1,46 @@
+```
+# Database files
+*.db
+
+# Dependencies
+venv/
+.venv/
 __pycache__/
-*.egg-info/
-.*.swp
-dist
-/test.py
-*.pickle
-screenshots/
-venv
-.idea
-.nicegui/
-*.sqlite*
+*.pyc
+*$py.class
+*.so
+.Python
+env/
+.venv.bak/
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Testing
+.coverage
+coverage/
+htmlcov/
+.nox/
+.tox/
+.pytest_cache/
+.hypothesis/
+
+# Environment
+.env
+.env.local
+.env.*
+.env~*
+*.env
+*.env.*
+
+# Logs
+*.log
+
+# OS generated files
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+```
