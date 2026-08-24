@@ -1,0 +1,18 @@
+ai:
+  api_key: ''
+  base_url: https://api.openai.com/v1
+  model: gpt-3.5-turbo
+  provider: openai
+  temperature: 0.2
+  timeout: 60
+data:
+  auto_update: true
+  cache_days: 7
+  update_time: '17:30'
+database:
+  echo: false
+  path: /workspace/a_stock_terminal/data/a_stock.db
+ui:
+  font_size: 12
+  refresh_interval: 300
+  theme: light
