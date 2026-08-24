@@ -1,6 +1,4 @@
-"""
-A 股智能量化分析终端 - 配置模块
-"""
-from .settings import Settings, settings
+"""配置模块初始化"""
+from .settings import settings, Settings
 
-__all__ = ['Settings', 'settings']
+__all__ = ['settings', 'Settings']

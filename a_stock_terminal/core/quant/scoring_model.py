@@ -1,11 +1,8 @@
 """
-股票综合评分模型
-五维评分体系：基本面 30% + 趋势 25% + 估值 20% + 行业 15% + 筹码 10%
+五维评分模型
+综合评分 = 基本面 30% + 趋势 25% + 估值 20% + 行业景气 15% + 筹码 10%
 """
-import pandas as pd
-import numpy as np
-from typing import Dict, List, Optional, Tuple
-from config.settings import settings
+from typing import Dict, Optional, Any
 import logging
 
 logger = logging.getLogger(__name__)
@@ -14,248 +11,251 @@ logger = logging.getLogger(__name__)
 class ScoringModel:
     """股票综合评分模型"""
     
-    def __init__(self, weights: Optional[Dict[str, float]] = None):
-        self.weights = weights or settings.scoring_weights
+    # 权重配置
+    WEIGHTS = {
+        'basic': 0.30,      # 基本面
+        'trend': 0.25,      # 技术趋势
+        'value': 0.20,      # 估值
+        'industry': 0.15,   # 行业景气
+        'holder': 0.10      # 筹码
+    }
     
-    def _normalize_score(self, value: float, min_val: float, max_val: float, 
-                         reverse: bool = False) -> float:
+    def __init__(self):
+        pass
+    
+    def calc_basic_score(self, factors: Dict[str, Any]) -> float:
         """
-        将指标值标准化为 0-100 分
+        计算基本面评分 (0-100)
         
-        Args:
-            value: 原始值
-            min_val: 最小值参考
-            max_val: 最大值参考
-            reverse: 是否反向评分 (越小越好)
+        因子:
+        - ROE (30%)
+        - 营收增长率 (20%)
+        - 净利润增长率 (25%)
+        - 毛利率 (15%)
+        - 净利率 (10%)
         """
-        if max_val == min_val:
-            return 50.0
+        score = 0
         
-        if reverse:
-            # 反向评分：值越小分数越高
-            score = 100 * (max_val - value) / (max_val - min_val)
+        # ROE 评分 (30 分)
+        roe = factors.get('roe')
+        if roe is not None:
+            if roe >= 20:
+                score += 30
+            elif roe >= 15:
+                score += 25
+            elif roe >= 10:
+                score += 20
+            elif roe >= 5:
+                score += 15
+            else:
+                score += 5
+        
+        # 营收增长率 (20 分)
+        rev_growth = factors.get('revenue_growth')
+        if rev_growth is not None:
+            if rev_growth >= 30:
+                score += 20
+            elif rev_growth >= 20:
+                score += 16
+            elif rev_growth >= 10:
+                score += 12
+            elif rev_growth >= 0:
+                score += 8
+            else:
+                score += 2
+        
+        # 净利润增长率 (25 分)
+        np_growth = factors.get('net_profit_growth')
+        if np_growth is not None:
+            if np_growth >= 50:
+                score += 25
+            elif np_growth >= 30:
+                score += 20
+            elif np_growth >= 20:
+                score += 16
+            elif np_growth >= 10:
+                score += 12
+            elif np_growth >= 0:
+                score += 6
+            else:
+                score += 2
+        
+        # 毛利率 (15 分)
+        gross_margin = factors.get('gross_margin')
+        if gross_margin is not None:
+            if gross_margin >= 50:
+                score += 15
+            elif gross_margin >= 30:
+                score += 12
+            elif gross_margin >= 20:
+                score += 9
+            elif gross_margin >= 10:
+                score += 6
+            else:
+                score += 3
+        
+        # 净利率 (10 分)
+        net_margin = factors.get('net_margin')
+        if net_margin is not None:
+            if net_margin >= 30:
+                score += 10
+            elif net_margin >= 20:
+                score += 8
+            elif net_margin >= 10:
+                score += 6
+            elif net_margin >= 5:
+                score += 4
+            else:
+                score += 2
+        
+        return min(100, max(0, score))
+    
+    def calc_trend_score(self, factors: Dict[str, Any]) -> float:
+        """
+        计算技术趋势评分 (0-100)
+        直接使用因子引擎计算的趋势分数
+        """
+        trend_score = factors.get('trend_score')
+        if trend_score is not None:
+            return min(100, max(0, trend_score))
+        return 50  # 默认中性分数
+    
+    def calc_value_score(self, factors: Dict[str, Any]) -> float:
+        """
+        计算估值评分 (0-100)
+        直接使用因子引擎计算的估值分数
+        """
+        value_score = factors.get('value_score')
+        if value_score is not None:
+            return min(100, max(0, value_score))
+        return 50
+    
+    def calc_industry_score(self, industry_data: Dict[str, Any] = None) -> float:
+        """
+        计算行业景气评分 (0-100)
+        
+        因子:
+        - 行业涨跌幅
+        - 行业成交额变化
+        - 上涨家数占比
+        - 行业强度
+        """
+        if not industry_data:
+            return 50
+        
+        score = 50
+        
+        # 行业涨跌幅 (40 分)
+        change_pct = industry_data.get('change_pct', 0)
+        if change_pct > 3:
+            score += 40
+        elif change_pct > 1:
+            score += 30
+        elif change_pct > 0:
+            score += 20
+        elif change_pct > -1:
+            score += 10
+        elif change_pct > -3:
+            score -= 10
         else:
-            # 正向评分：值越大分数越高
-            score = 100 * (value - min_val) / (max_val - min_val)
+            score -= 20
         
-        # 限制在 0-100 范围
-        return max(0, min(100, score))
+        # 上涨家数占比 (30 分)
+        rise_ratio = industry_data.get('rise_ratio', 0.5)
+        if rise_ratio > 0.8:
+            score += 30
+        elif rise_ratio > 0.6:
+            score += 20
+        elif rise_ratio > 0.4:
+            score += 10
+        elif rise_ratio < 0.2:
+            score -= 20
+        
+        # 行业强度评分 (30 分)
+        industry_strength = industry_data.get('strength_score', 50)
+        score += (industry_strength - 50) * 0.3
+        
+        return min(100, max(0, score))
     
-    def score_fundamental(self, factors: Dict[str, float]) -> float:
+    def calc_holder_score(self, factors: Dict[str, Any]) -> float:
         """
-        基本面评分 (0-100)
-        
-        因子：ROE、营收增长、净利润增长、毛利率、净利率
+        计算筹码评分 (0-100)
+        直接使用因子引擎计算的筹码分数
         """
-        if not factors:
-            return 50.0
-        
-        scores = []
-        weights = []
-        
-        # ROE 评分 (权重 30%)
-        roe = factors.get('roe', 0)
-        roe_score = self._normalize_score(roe, -20, 30)
-        scores.append(roe_score)
-        weights.append(0.30)
-        
-        # 营收增长率 (权重 20%)
-        rev_growth = factors.get('revenue_growth', 0)
-        rev_score = self._normalize_score(rev_growth, -30, 50)
-        scores.append(rev_score)
-        weights.append(0.20)
-        
-        # 净利润增长率 (权重 25%)
-        net_growth = factors.get('net_profit_growth', 0)
-        net_score = self._normalize_score(net_growth, -50, 100)
-        scores.append(net_score)
-        weights.append(0.25)
-        
-        # 毛利率 (权重 15%)
-        gross_margin = factors.get('gross_margin', 0)
-        margin_score = self._normalize_score(gross_margin, 0, 60)
-        scores.append(margin_score)
-        weights.append(0.15)
-        
-        # 净利率 (权重 10%)
-        net_margin = factors.get('net_margin', 0)
-        net_margin_score = self._normalize_score(net_margin, -20, 40)
-        scores.append(net_margin_score)
-        weights.append(0.10)
-        
-        # 加权平均
-        total_score = sum(s * w for s, w in zip(scores, weights))
-        return round(total_score, 2)
+        holder_score = factors.get('holder_score')
+        if holder_score is not None:
+            return min(100, max(0, holder_score))
+        return 50
     
-    def score_trend(self, factors: Dict[str, float]) -> float:
-        """
-        技术趋势评分 (0-100)
-        
-        因子：均线排列、MACD、RSI、成交量
-        """
-        if not factors:
-            return 50.0
-        
-        scores = []
-        weights = []
-        
-        # 均线排列 (权重 25%)
-        ma_align = factors.get('ma_alignment', 0.5)
-        scores.append(ma_align * 100)
-        weights.append(0.25)
-        
-        # 股价相对 MA20 (权重 20%)
-        price_vs_ma = factors.get('price_vs_ma20', 0)
-        price_score = self._normalize_score(price_vs_ma, -20, 20)
-        scores.append(price_score)
-        weights.append(0.20)
-        
-        # 60 日涨跌幅 (权重 20%)
-        chg_60d = factors.get('chg_60d', 0)
-        chg_score = self._normalize_score(chg_60d, -30, 50)
-        scores.append(chg_score)
-        weights.append(0.20)
-        
-        # MACD 柱状图 (权重 20%)
-        macd_hist = factors.get('macd_hist', 0)
-        macd_score = 60 if macd_hist > 0 else 40  # 简化处理
-        scores.append(macd_score)
-        weights.append(0.20)
-        
-        # RSI (权重 15%)
-        rsi = factors.get('rsi', 50)
-        # RSI 在 40-70 之间较好
-        if 40 <= rsi <= 70:
-            rsi_score = 80
-        elif rsi < 40:
-            rsi_score = 40 + rsi
-        else:
-            rsi_score = 100 - (rsi - 70)
-        scores.append(max(0, min(100, rsi_score)))
-        weights.append(0.15)
-        
-        total_score = sum(s * w for s, w in zip(scores, weights))
-        return round(total_score, 2)
-    
-    def score_valuation(self, factors: Dict[str, float]) -> float:
-        """
-        估值评分 (0-100)
-        越低估值分数越高
-        """
-        if not factors:
-            return 50.0
-        
-        scores = []
-        weights = []
-        
-        # PE 评分 (权重 40%) - 反向
-        pe = factors.get('pe', 30)
-        pe_score = self._normalize_score(pe, 0, 80, reverse=True)
-        scores.append(pe_score)
-        weights.append(0.40)
-        
-        # PB 评分 (权重 30%) - 反向
-        pb = factors.get('pb', 3)
-        pb_score = self._normalize_score(pb, 0, 10, reverse=True)
-        scores.append(pb_score)
-        weights.append(0.30)
-        
-        # 市值适中评分 (权重 30%)
-        # 50 亿 -500 亿 得分最高
-        market_cap = factors.get('market_cap', 100) / 1e8  # 转换为亿
-        if 50 <= market_cap <= 500:
-            cap_score = 90
-        elif market_cap < 50:
-            cap_score = 50 + market_cap
-        else:
-            cap_score = max(40, 90 - (market_cap - 500) / 100)
-        scores.append(min(100, cap_score))
-        weights.append(0.30)
-        
-        total_score = sum(s * w for s, w in zip(scores, weights))
-        return round(total_score, 2)
-    
-    def score_chip(self, factors: Dict[str, float]) -> float:
-        """
-        筹码评分 (0-100)
-        股东人数下降、集中度提升得分高
-        """
-        if not factors:
-            return 50.0
-        
-        scores = []
-        weights = []
-        
-        # 股东人数变化 (权重 50%) - 下降为好
-        change_ratio = factors.get('holder_change_ratio', 0)
-        # 下降 10% 得 90 分，上升 10% 得 30 分
-        chip_score = 60 - change_ratio * 3
-        chip_score = max(0, min(100, chip_score))
-        scores.append(chip_score)
-        weights.append(0.50)
-        
-        # 连续下降期数 (权重 30%)
-        consecutive = factors.get('consecutive_decline', 0)
-        consec_score = min(100, consecutive * 25)
-        scores.append(consec_score)
-        weights.append(0.30)
-        
-        # 人均持股 (权重 20%) - 越高越好
-        avg_hold = factors.get('avg_hold', 0)
-        hold_score = min(100, avg_hold / 10000) if avg_hold > 0 else 50
-        scores.append(hold_score)
-        weights.append(0.20)
-        
-        total_score = sum(s * w for s, w in zip(scores, weights))
-        return round(total_score, 2)
-    
-    def calc_total_score(
+    def calculate_total_score(
         self,
-        fundamental_factors: Dict[str, float],
-        trend_factors: Dict[str, float],
-        valuation_factors: Dict[str, float],
-        chip_factors: Dict[str, float],
-        industry_score: float = 50.0
-    ) -> Tuple[float, Dict[str, float], str]:
+        factors: Dict[str, Any],
+        industry_data: Dict[str, Any] = None
+    ) -> Dict[str, Any]:
         """
         计算综合评分
         
         Returns:
-            (总分，各维度分数字典，评级)
+            {
+                'total_score': 85.5,
+                'basic_score': 88,
+                'trend_score': 82,
+                'value_score': 78,
+                'industry_score': 85,
+                'holder_score': 90,
+                'rating': '★★★★☆'
+            }
         """
-        # 计算各维度评分
-        fundamental_score = self.score_fundamental(fundamental_factors)
-        trend_score = self.score_trend(trend_factors)
-        valuation_score = self.score_valuation(valuation_factors)
-        chip_score = self.score_chip(chip_factors)
+        basic_score = self.calc_basic_score(factors)
+        trend_score = self.calc_trend_score(factors)
+        value_score = self.calc_value_score(factors)
+        industry_score = self.calc_industry_score(industry_data)
+        holder_score = self.calc_holder_score(factors)
         
-        scores = {
-            'fundamental': fundamental_score,
-            'trend': trend_score,
-            'valuation': valuation_score,
-            'industry': industry_score,
-            'chip': chip_score,
-        }
-        
-        # 加权计算总分
+        # 加权综合评分
         total_score = (
-            fundamental_score * self.weights['fundamental'] +
-            trend_score * self.weights['trend'] +
-            valuation_score * self.weights['valuation'] +
-            industry_score * self.weights['industry'] +
-            chip_score * self.weights['chip']
+            basic_score * self.WEIGHTS['basic'] +
+            trend_score * self.WEIGHTS['trend'] +
+            value_score * self.WEIGHTS['value'] +
+            industry_score * self.WEIGHTS['industry'] +
+            holder_score * self.WEIGHTS['holder']
         )
         
-        # 确定评级
+        # 评级
         if total_score >= 90:
-            rating = '强'
+            rating = '★★★★★'
         elif total_score >= 80:
-            rating = '较强'
+            rating = '★★★★☆'
         elif total_score >= 70:
-            rating = '中等'
+            rating = '★★★☆☆'
         elif total_score >= 60:
-            rating = '较弱'
+            rating = '★★☆☆☆'
         else:
-            rating = '弱'
+            rating = '★☆☆☆☆'
         
-        return round(total_score, 2), scores, rating
+        return {
+            'total_score': round(total_score, 2),
+            'basic_score': round(basic_score, 2),
+            'trend_score': round(trend_score, 2),
+            'value_score': round(value_score, 2),
+            'industry_score': round(industry_score, 2),
+            'holder_score': round(holder_score, 2),
+            'rating': rating
+        }
+    
+    def get_rating_stars(self, score: float) -> str:
+        """根据分数获取星级"""
+        if score >= 90:
+            return '★★★★★'
+        elif score >= 80:
+            return '★★★★☆'
+        elif score >= 70:
+            return '★★★☆☆'
+        elif score >= 60:
+            return '★★☆☆☆'
+        else:
+            return '★☆☆☆☆'
+
+
+# 全局单例
+scoring_model = ScoringModel()

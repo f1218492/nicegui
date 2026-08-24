@@ -1,5 +1,16 @@
 ```
-# Python
+# Compressed archives
+*.tar.gz
+
+# Database files
+*.db
+
+# Environment files
+.env
+.env.local
+*.env.*
+
+# Python specific
 __pycache__/
 *.pyc
 *.pyo
@@ -8,35 +19,36 @@ __pycache__/
 env/
 venv/
 .venv/
-.ENV
-.ENV.local
-.env
-.env.local
-.env.*
-
-# Build artifacts
-build/
-dist/
-*.egg-info/
-
-# Testing
+.venv.bak/
+pip-log.txt
+pip-delete-this-directory.txt
+.tox/
 .coverage
-coverage/
-htmlcov/
-.pytest_cache/
-.mypy_cache/
-
-# IDE
-.vscode/
-.idea/
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.log
+*.tmp
+*.bak
 *.swp
 *.swo
-*.tmp
-
-# Logs
-*.log
-
-# OS
 .DS_Store
 Thumbs.db
+
+# Build and distribution artifacts
+dist/
+build/
+*.egg-info/
+.eggs/
+.installed.cfg
+lib/
+lib64/
+parts/
+sdist/
+develop-eggs/
+downloads/
+eggs/
+.eggs/
 ```

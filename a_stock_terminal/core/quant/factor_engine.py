@@ -1,11 +1,11 @@
 """
-因子计算引擎
-负责计算各类量化因子：基本面、趋势、估值、筹码
+量化因子计算引擎
+支持基本面、技术趋势、估值、筹码四大类因子
 """
 import pandas as pd
 import numpy as np
 from typing import Dict, List, Optional, Any
-from datetime import datetime, date
+from datetime import datetime
 import logging
 
 logger = logging.getLogger(__name__)
@@ -19,238 +19,255 @@ class FactorEngine:
     
     # ==================== 基本面因子 ====================
     
-    def calc_fundamental_factors(self, fin_df: pd.DataFrame) -> Dict[str, float]:
-        """
-        计算基本面因子
-        
-        Args:
-            fin_df: 财务指标 DataFrame
-            
-        Returns:
-            因子值字典
-        """
-        if fin_df is None or len(fin_df) == 0:
-            return {}
-        
-        # 取最新一期数据
-        latest = fin_df.iloc[-1] if len(fin_df) > 0 else None
-        if latest is None:
-            return {}
-        
-        factors = {}
-        
-        # ROE
-        factors['roe'] = latest.get('ROE', 0) or 0
-        
-        # 营收增长率
-        factors['revenue_growth'] = latest.get('营业收入同比增长率', 0) or 0
-        
-        # 净利润增长率
-        factors['net_profit_growth'] = latest.get('归属母公司股东的净利润同比增长率', 0) or 0
-        
-        # 毛利率
-        factors['gross_margin'] = latest.get('销售毛利率', 0) or 0
-        
-        # 净利率
-        factors['net_margin'] = latest.get('销售净利率', 0) or 0
-        
-        # 资产负债率
-        factors['debt_ratio'] = latest.get('资产负债率', 0) or 0
-        
-        # 每股收益
-        factors['eps'] = latest.get('基本每股收益', 0) or 0
-        
-        logger.debug(f"计算基本面因子完成：{list(factors.keys())}")
-        return factors
+    def calc_roe(self, net_profit: float, equity: float) -> Optional[float]:
+        """计算 ROE"""
+        if equity and equity > 0:
+            return (net_profit / equity) * 100
+        return None
+    
+    def calc_revenue_growth(self, current_rev: float, prev_rev: float) -> Optional[float]:
+        """计算营收增长率"""
+        if prev_rev and prev_rev > 0:
+            return ((current_rev - prev_rev) / prev_rev) * 100
+        return None
+    
+    def calc_net_profit_growth(self, current_np: float, prev_np: float) -> Optional[float]:
+        """计算净利润增长率"""
+        if prev_np and prev_np > 0:
+            return ((current_np - prev_np) / prev_np) * 100
+        return None
+    
+    def calc_gross_margin(self, revenue: float, cost: float) -> Optional[float]:
+        """计算毛利率"""
+        if revenue and revenue > 0:
+            return ((revenue - cost) / revenue) * 100
+        return None
+    
+    def calc_net_margin(self, net_profit: float, revenue: float) -> Optional[float]:
+        """计算净利率"""
+        if revenue and revenue > 0:
+            return (net_profit / revenue) * 100
+        return None
     
     # ==================== 技术趋势因子 ====================
     
-    def calc_trend_factors(self, history_df: pd.DataFrame) -> Dict[str, float]:
-        """
-        计算技术趋势因子
-        
-        Args:
-            history_df: 历史行情 DataFrame，包含 close/volume 等字段
-            
-        Returns:
-            因子值字典
-        """
-        if history_df is None or len(history_df) < 60:
-            return {}
-        
-        df = history_df.copy()
-        
-        # 确保有收盘价字段
-        if '收盘' not in df.columns and 'close' not in df.columns:
-            return {}
-        
-        close_col = '收盘' if '收盘' in df.columns else 'close'
-        volume_col = '成交量' if '成交量' in df.columns else 'volume'
-        
-        factors = {}
-        
-        # 计算均线
-        df['ma5'] = df[close_col].rolling(5).mean()
-        df['ma20'] = df[close_col].rolling(20).mean()
-        df['ma60'] = df[close_col].rolling(60).mean()
-        
-        latest_close = df[close_col].iloc[-1]
-        ma5 = df['ma5'].iloc[-1]
-        ma20 = df['ma20'].iloc[-1]
-        ma60 = df['ma60'].iloc[-1]
-        
-        # 均线多头排列评分
-        if ma5 > ma20 > ma60:
-            factors['ma_alignment'] = 1.0
-        elif ma5 > ma20:
-            factors['ma_alignment'] = 0.5
-        else:
-            factors['ma_alignment'] = 0.0
-        
-        # 股价相对 MA20 位置
-        factors['price_vs_ma20'] = (latest_close - ma20) / ma20 * 100 if ma20 > 0 else 0
-        
-        # 60 日涨跌幅
-        price_60d_ago = df[close_col].iloc[-60] if len(df) >= 60 else df[close_col].iloc[0]
-        factors['chg_60d'] = (latest_close - price_60d_ago) / price_60d_ago * 100 if price_60d_ago > 0 else 0
-        
-        # MACD (简化版)
-        exp1 = df[close_col].ewm(span=12, adjust=False).mean()
-        exp2 = df[close_col].ewm(span=26, adjust=False).mean()
+    def calc_ma(self, prices: pd.Series, window: int) -> pd.Series:
+        """计算移动平均线"""
+        return prices.rolling(window=window).mean()
+    
+    def calc_macd(self, prices: pd.Series) -> tuple:
+        """计算 MACD"""
+        exp1 = prices.ewm(span=12, adjust=False).mean()
+        exp2 = prices.ewm(span=26, adjust=False).mean()
         macd_line = exp1 - exp2
         signal_line = macd_line.ewm(span=9, adjust=False).mean()
-        macd_hist = macd_line - signal_line
-        
-        factors['macd'] = macd_line.iloc[-1]
-        factors['macd_signal'] = signal_line.iloc[-1]
-        factors['macd_hist'] = macd_hist.iloc[-1]
-        
-        # RSI (14 日)
-        delta = df[close_col].diff()
-        gain = (delta.where(delta > 0, 0)).rolling(window=14).mean()
-        loss = (-delta.where(delta < 0, 0)).rolling(window=14).mean()
+        histogram = macd_line - signal_line
+        return macd_line, signal_line, histogram
+    
+    def calc_rsi(self, prices: pd.Series, window: int = 14) -> pd.Series:
+        """计算 RSI"""
+        delta = prices.diff()
+        gain = (delta.where(delta > 0, 0)).rolling(window=window).mean()
+        loss = (-delta.where(delta < 0, 0)).rolling(window=window).mean()
         rs = gain / loss
-        rsi = 100 - (100 / (1 + rs))
-        factors['rsi'] = rsi.iloc[-1] if not pd.isna(rsi.iloc[-1]) else 50
+        return 100 - (100 / (1 + rs))
+    
+    def calc_trend_score(self, df: pd.DataFrame) -> Optional[float]:
+        """
+        计算趋势评分 (0-100)
+        基于均线排列、MACD、RSI 等
+        """
+        if len(df) < 60:
+            return None
         
-        # 成交量变化
-        vol_ma20 = df[volume_col].rolling(20).mean()
-        latest_vol = df[volume_col].iloc[-1]
-        avg_vol = vol_ma20.iloc[-1]
-        factors['vol_ratio'] = latest_vol / avg_vol if avg_vol > 0 else 1
+        prices = df['close'] if 'close' in df.columns else df['收盘']
         
-        logger.debug(f"计算趋势因子完成：{list(factors.keys())}")
-        return factors
+        # 均线
+        ma5 = self.calc_ma(prices, 5).iloc[-1]
+        ma20 = self.calc_ma(prices, 20).iloc[-1]
+        ma60 = self.calc_ma(prices, 60).iloc[-1]
+        current_price = prices.iloc[-1]
+        
+        score = 0
+        
+        # 均线多头排列 (30 分)
+        if ma5 > ma20 > ma60:
+            score += 30
+        elif ma5 > ma20:
+            score += 15
+        
+        # 价格在 MA20 上方 (20 分)
+        if current_price > ma20:
+            score += 20
+        
+        # MACD 金叉 (25 分)
+        macd, signal, hist = self.calc_macd(prices)
+        if macd.iloc[-1] > signal.iloc[-1]:
+            score += 25
+        
+        # RSI 适中 (25 分)
+        rsi = self.calc_rsi(prices).iloc[-1]
+        if 40 <= rsi <= 70:
+            score += 25
+        elif 30 <= rsi < 40 or 70 < rsi <= 80:
+            score += 15
+        
+        return min(100, max(0, score))
     
     # ==================== 估值因子 ====================
     
-    def calc_valuation_factors(self, quote_df: pd.DataFrame) -> Dict[str, float]:
+    def calc_pe_score(self, pe: float, industry_pe: float = None) -> Optional[float]:
         """
-        计算估值因子
-        
-        Args:
-            quote_df: 实时行情 DataFrame
-            
-        Returns:
-            因子值字典
+        计算 PE 评分 (0-100)
+        PE 越低分数越高，但负值或过高则低分
         """
-        if quote_df is None or len(quote_df) == 0:
-            return {}
+        if pe is None or pe < 0:
+            return 20
         
-        factors = {}
+        if pe > 100:
+            return 10
         
-        # PE
-        pe_col = '市盈率 - 动态' if '市盈率 - 动态' in quote_df.columns else 'pe_ratio'
-        factors['pe'] = quote_df.get(pe_col, 0) or 0
+        # PE 在 0-10 之间得高分
+        if pe <= 10:
+            base_score = 100
+        elif pe <= 20:
+            base_score = 80
+        elif pe <= 30:
+            base_score = 60
+        elif pe <= 50:
+            base_score = 40
+        else:
+            base_score = 20
         
-        # PB
-        pb_col = '市净率' if '市净率' in quote_df.columns else 'pb_ratio'
-        factors['pb'] = quote_df.get(pb_col, 0) or 0
+        # 如果知道行业 PE，进行相对估值调整
+        if industry_pe and industry_pe > 0:
+            relative_pe = pe / industry_pe
+            if relative_pe < 0.8:  # 低于行业 20%
+                base_score = min(100, base_score + 15)
+            elif relative_pe > 1.2:  # 高于行业 20%
+                base_score = max(0, base_score - 15)
         
-        # 市值
-        mv_col = '总市值' if '总市值' in quote_df.columns else 'total_mv'
-        factors['market_cap'] = quote_df.get(mv_col, 0) or 0
+        return base_score
+    
+    def calc_pb_score(self, pb: float) -> Optional[float]:
+        """计算 PB 评分"""
+        if pb is None or pb < 0:
+            return 30
         
-        # PEG (简化估算)
-        # 需要结合增长率，这里先留空
-        factors['peg'] = 0
+        if pb <= 1:
+            return 100
+        elif pb <= 2:
+            return 80
+        elif pb <= 3:
+            return 60
+        elif pb <= 5:
+            return 40
+        else:
+            return 20
+    
+    def calc_value_score(self, pe: float, pb: float, market_cap: float = None) -> Optional[float]:
+        """
+        计算综合估值评分
+        PE 权重 50%, PB 权重 30%, 市值适中 20%
+        """
+        pe_score = self.calc_pe_score(pe) or 50
+        pb_score = self.calc_pb_score(pb) or 50
         
-        logger.debug(f"计算估值因子完成：{list(factors.keys())}")
-        return factors
+        # 市值适中评分 (避免过大或过小)
+        cap_score = 50
+        if market_cap:
+            if 100e8 <= market_cap <= 1000e8:  # 100 亿 -1000 亿
+                cap_score = 100
+            elif 50e8 <= market_cap < 100e8 or 1000e8 < market_cap <= 2000e8:
+                cap_score = 70
+        
+        total = pe_score * 0.5 + pb_score * 0.3 + cap_score * 0.2
+        return min(100, max(0, total))
     
     # ==================== 筹码因子 ====================
     
-    def calc_chip_factors(self, shareholder_df: pd.DataFrame) -> Dict[str, float]:
+    def calc_holder_score(self, holder_changes: List[float]) -> Optional[float]:
         """
-        计算筹码因子
+        计算股东筹码评分
+        基于股东人数变化趋势
+        """
+        if not holder_changes or len(holder_changes) == 0:
+            return 50
         
-        Args:
-            shareholder_df: 股东人数 DataFrame
-            
+        score = 50
+        
+        # 最近一期变化
+        latest_change = holder_changes[0]
+        if latest_change < -10:  # 股东人数减少超过 10%
+            score += 30
+        elif latest_change < -5:
+            score += 20
+        elif latest_change < 0:
+            score += 10
+        elif latest_change > 10:
+            score -= 30
+        elif latest_change > 5:
+            score -= 20
+        
+        # 连续变化趋势
+        if len(holder_changes) >= 2:
+            consecutive_decrease = all(c < 0 for c in holder_changes[:3])
+            if consecutive_decrease:
+                score += 20
+        
+        return min(100, max(0, score))
+    
+    # ==================== 综合因子计算 ====================
+    
+    def calculate_all_factors(
+        self,
+        stock_data: Dict[str, Any],
+        daily_df: pd.DataFrame = None,
+        financial_data: Dict[str, Any] = None,
+        holder_changes: List[float] = None
+    ) -> Dict[str, float]:
+        """
+        计算所有因子并返回字典
+        
         Returns:
-            因子值字典
+            {
+                'roe': ...,
+                'revenue_growth': ...,
+                'net_profit_growth': ...,
+                'gross_margin': ...,
+                'trend_score': ...,
+                'pe_score': ...,
+                'pb_score': ...,
+                'value_score': ...,
+                'holder_score': ...
+            }
         """
-        if shareholder_df is None or len(shareholder_df) < 2:
-            return {}
-        
         factors = {}
         
-        # 最新股东人数
-        latest = shareholder_df.iloc[-1]
-        holder_col = '股东户数' if '股东户数' in shareholder_df.columns else 'holder_count'
-        factors['holder_count'] = latest.get(holder_col, 0) or 0
+        # 基本面因子
+        if financial_data:
+            factors['roe'] = financial_data.get('roe')
+            factors['revenue_growth'] = financial_data.get('revenue_growth')
+            factors['net_profit_growth'] = financial_data.get('net_profit_growth')
+            factors['gross_margin'] = financial_data.get('gross_margin')
+            factors['net_margin'] = financial_data.get('net_margin')
         
-        # 股东人数环比变化
-        if len(shareholder_df) >= 2:
-            prev = shareholder_df.iloc[-2]
-            current = latest.get(holder_col, 0) or 0
-            previous = prev.get(holder_col, 0) or 0
-            change_ratio = (current - previous) / previous * 100 if previous > 0 else 0
-            factors['holder_change_ratio'] = change_ratio
-            
-            # 连续下降期数
-            consecutive_decline = 0
-            for i in range(len(shareholder_df) - 1, 0, -1):
-                curr = shareholder_df.iloc[i].get(holder_col, 0) or 0
-                prev_val = shareholder_df.iloc[i-1].get(holder_col, 0) or 0
-                if curr < prev_val:
-                    consecutive_decline += 1
-                else:
-                    break
-            factors['consecutive_decline'] = consecutive_decline
-        else:
-            factors['holder_change_ratio'] = 0
-            factors['consecutive_decline'] = 0
+        # 技术趋势因子
+        if daily_df is not None and len(daily_df) > 0:
+            factors['trend_score'] = self.calc_trend_score(daily_df)
         
-        # 人均持股 (如果有流通股本数据)
-        avg_hold_col = '人均流通股' if '人均流通股' in shareholder_df.columns else 'avg_hold'
-        factors['avg_hold'] = latest.get(avg_hold_col, 0) or 0
+        # 估值因子
+        pe = stock_data.get('pe_ratio')
+        pb = stock_data.get('pb_ratio')
+        mv = stock_data.get('total_mv')
+        factors['value_score'] = self.calc_value_score(pe, pb, mv)
         
-        logger.debug(f"计算筹码因子完成：{list(factors.keys())}")
+        # 筹码因子
+        if holder_changes:
+            factors['holder_score'] = self.calc_holder_score(holder_changes)
+        
         return factors
-    
-    # ==================== 综合计算 ====================
-    
-    def calc_all_factors(
-        self,
-        fin_df: Optional[pd.DataFrame] = None,
-        history_df: Optional[pd.DataFrame] = None,
-        quote_df: Optional[pd.DataFrame] = None,
-        shareholder_df: Optional[pd.DataFrame] = None
-    ) -> Dict[str, Any]:
-        """
-        计算所有因子
-        
-        Returns:
-            包含所有因子的字典
-        """
-        result = {
-            'calc_time': datetime.now().isoformat(),
-            'fundamental': self.calc_fundamental_factors(fin_df) if fin_df is not None else {},
-            'trend': self.calc_trend_factors(history_df) if history_df is not None else {},
-            'valuation': self.calc_valuation_factors(quote_df) if quote_df is not None else {},
-            'chip': self.calc_chip_factors(shareholder_df) if shareholder_df is not None else {},
-        }
-        
-        logger.info("完成所有因子计算")
-        return result
+
+
+# 全局单例
+factor_engine = FactorEngine()

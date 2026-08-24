@@ -1,32 +1,9 @@
-# A 股 AI 智能分析终端 - 依赖包
-
-# GUI
 PyQt6>=6.6.0
-pyqtgraph>=0.13.4
-
-# 数据源
+pyqtgraph>=0.13.3
 akshare>=1.14.0
-
-# 数据处理
 pandas>=2.0.0
 numpy>=1.24.0
-python-dateutil>=2.8.2
-
-# 数据库
-sqlalchemy>=2.0.0
-
-# HTTP 客户端 (AI 服务)
+SQLAlchemy>=2.0.0
 httpx>=0.27.0
-requests>=2.31.0
-
-# YAML 配置
-pyyaml>=6.0
-
-# OpenAI SDK (多模型支持)
-openai>=1.0.0
-
-# 异步支持
-qasync>=0.27.1
-
-# 日志
-logging-config>=1.1.1
+PyYAML>=6.0
+python-dateutil>=2.8.2

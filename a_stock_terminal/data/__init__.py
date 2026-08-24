@@ -1,7 +1,14 @@
-"""
-数据层模块
-"""
-from .db.models import Base, engine, SessionLocal
-from .akshare_client import AKShareClient
+"""数据模块初始化"""
+from .db.models import (
+    Base, StockBasic, StockQuote, StockDaily, FinancialIndicator,
+    IncomeStatement, BalanceSheet, CashFlowStatement, ShareholderCount,
+    IndustryBoard, ConceptBoard, BoardMember, FactorValue, StockScore,
+    AIAnalysisLog, create_session_factory
+)
 
-__all__ = ['Base', 'engine', 'SessionLocal', 'AKShareClient']
+__all__ = [
+    'Base', 'StockBasic', 'StockQuote', 'StockDaily', 'FinancialIndicator',
+    'IncomeStatement', 'BalanceSheet', 'CashFlowStatement', 'ShareholderCount',
+    'IndustryBoard', 'ConceptBoard', 'BoardMember', 'FactorValue', 'StockScore',
+    'AIAnalysisLog', 'create_session_factory'
+]

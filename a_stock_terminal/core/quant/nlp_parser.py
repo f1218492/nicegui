@@ -1,9 +1,10 @@
 """
-自然语言解析器
-将用户的自然语言选股条件转换为结构化查询条件
+自然语言选股解析器
+将用户的中文描述转换为结构化筛选条件
+支持："ROE 大于 15%", "净利润增长超过 20%", "股东人数连续下降"等
 """
 import re
-from typing import Dict, List, Any, Optional, Tuple
+from typing import Dict, List, Any, Optional
 import logging
 
 logger = logging.getLogger(__name__)
@@ -12,215 +13,239 @@ logger = logging.getLogger(__name__)
 class NLPParser:
     """自然语言选股条件解析器"""
     
-    def __init__(self):
-        # 定义关键词映射
-        self.factor_keywords = {
-            'roe': ['roe', '净资产收益率'],
-            'revenue_growth': ['营收增长', '收入增长', '营业收入增长'],
-            'net_profit_growth': ['净利润增长', '利润增长', '归母净利增长'],
-            'pe': ['pe', '市盈率', '估值'],
-            'pb': ['pb', '市净率'],
-            'market_cap': ['市值', '总市值'],
-            'turnover': ['换手率', '成交活跃度'],
-            'dividend_yield': ['股息率', '分红'],
-            'gross_margin': ['毛利率'],
-            'debt_ratio': ['负债率', '资产负债率'],
-        }
+    # 常见关键词映射
+    KEYWORD_MAP = {
+        # 基本面
+        'roe': ['roe', '净资产收益率'],
+        'revenue_growth': ['营收增长', '收入增长', '营业收入增长'],
+        'net_profit_growth': ['净利润增长', '利润增长', '归母增长'],
+        'gross_margin': ['毛利率', '毛利水平'],
+        'net_margin': ['净利率', '净利润率'],
         
-        self.trend_keywords = {
-            'upward': ['向上', '上涨', '上升', '趋势向上', '走强'],
-            'downward': ['向下', '下跌', '下降', '趋势向下', '走弱'],
-            'breakthrough': ['突破', '创新高', '强势'],
-        }
+        # 估值
+        'pe': ['pe', '市盈率', '估值'],
+        'pb': ['pb', '市净率'],
+        'market_cap': ['市值', '总市值'],
         
-        self.chip_keywords = {
-            'holder_decrease': ['股东人数下降', '股东减少', '筹码集中', '股东人数持续下降'],
-            'holder_increase': ['股东人数增加', '股东增多', '筹码分散'],
-        }
+        # 技术面
+        'trend': ['趋势', '均线', '向上', '多头'],
+        'volume': ['成交量', '放量', '缩量'],
+        
+        # 筹码
+        'holder_change': ['股东人数', '股东变化', '筹码集中度'],
+        
+        # 行业/概念
+        'industry': ['行业', '所属板块'],
+        'concept': ['概念', '题材']
+    }
     
-    def parse(self, query: str) -> Dict[str, Any]:
+    # 比较操作符
+    OPERATOR_MAP = {
+        '大于': '>',
+        '超过': '>',
+        '高于': '>',
+        '小于': '<',
+        '低于': '<',
+        '不低于': '>=',
+        '不高于': '<=',
+        '等于': '=',
+        '在...之间': 'between'
+    }
+    
+    def __init__(self):
+        pass
+    
+    def parse_query(self, query: str) -> Dict[str, Any]:
         """
         解析自然语言查询
         
         Args:
-            query: 用户输入的自然语言
+            query: 用户输入的中文描述
             
         Returns:
-            结构化条件字典
+            {
+                'conditions': [
+                    {'field': 'roe', 'operator': '>', 'value': 15},
+                    {'field': 'net_profit_growth', 'operator': '>', 'value': 20},
+                    ...
+                ],
+                'period': '6M',
+                'market': 'all',
+                'sort_by': 'total_score',
+                'sort_order': 'desc'
+            }
         """
-        conditions = {
-            'original_query': query,
-            'fundamental': {},
-            'trend': {},
-            'chip': {},
+        result = {
+            'conditions': [],
+            'period': None,
+            'market': 'all',
             'industry': None,
             'concept': None,
-            'market': None,
+            'sort_by': 'total_score',
+            'sort_order': 'desc'
         }
         
-        query_lower = query.lower()
-        
-        # 解析 ROE 条件
-        roe_match = self._extract_numeric_condition(query, 'roe')
-        if roe_match:
-            conditions['fundamental']['roe_min'] = roe_match[0]
-        
-        # 解析营收增长
-        rev_match = self._extract_numeric_condition(query, '营收')
-        if rev_match:
-            conditions['fundamental']['revenue_growth_min'] = rev_match[0]
-        
-        # 解析净利润增长
-        net_match = self._extract_numeric_condition(query, '净利润')
-        if net_match:
-            conditions['fundamental']['net_profit_growth_min'] = net_match[0]
-        
-        # 解析 PE 条件
-        pe_match = self._extract_numeric_condition(query, 'pe')
-        if not pe_match:
-            pe_match = self._extract_numeric_condition(query, '市盈率')
-        if pe_match:
-            conditions['fundamental']['pe_max'] = pe_match[1] if pe_match[1] else pe_match[0]
-            conditions['fundamental']['pe_min'] = pe_match[0] if pe_match[0] < pe_match[1] else 0
-        
-        # 解析市值条件
-        cap_match = self._extract_numeric_condition(query, '市值')
-        if cap_match:
-            conditions['fundamental']['market_cap_min'] = cap_match[0] * 1e8
-            conditions['fundamental']['market_cap_max'] = cap_match[1] * 1e8 if cap_match[1] else cap_match[0] * 10
-        
-        # 解析趋势条件
-        for key, keywords in self.trend_keywords.items():
-            for kw in keywords:
-                if kw in query_lower or kw in query:
-                    conditions['trend']['direction'] = key
-                    break
-        
-        # 解析时间周期
-        period_match = re.search(r'(\d+)[个]? (月|天|日|周|年)|最近 (\d+)[个]? (月|天|日|周|年)', query)
+        # 检测时间周期
+        period_match = re.search(r'(最近 | 近)(\d+)(个)?(月 | 季度 | 年|天)', query)
         if period_match:
-            num = int(period_match.group(1) or period_match.group(3))
-            unit = period_match.group(2) or period_match.group(4)
-            days = self._convert_to_days(num, unit)
-            conditions['trend']['period_days'] = days
+            num = int(period_match.group(2))
+            unit = period_match.group(4)
+            if unit == '月':
+                result['period'] = f'{num}M'
+            elif unit == '季度':
+                result['period'] = f'{num}Q'
+            elif unit == '年':
+                result['period'] = f'{num}Y'
+            elif unit == '天':
+                result['period'] = f'{num}D'
         
-        # 解析股东人数条件
-        for key, keywords in self.chip_keywords.items():
-            for kw in keywords:
-                if kw in query:
-                    conditions['chip']['holder_trend'] = 'decreasing' if 'decrease' in key else 'increasing'
-                    break
-        
-        # 解析行业
-        industry_match = re.search(r'行业 [是：为]*(\w+)', query)
-        if industry_match:
-            conditions['industry'] = industry_match.group(1)
-        
-        # 解析概念
-        concept_match = re.search(r'概念 [是：为]*(\w+)', query)
-        if concept_match:
-            conditions['concept'] = concept_match.group(1)
-        
-        # 解析市场
-        if '沪市' in query or '上海' in query or '主板' in query:
-            conditions['market'] = 'sh'
-        elif '深市' in query or '深圳' in query:
-            conditions['market'] = 'sz'
+        # 检测市场
+        if '沪深' in query or '全部 a 股' in query.lower():
+            result['market'] = 'all'
+        elif '沪 a' in query.lower() or '上海' in query:
+            result['market'] = 'sh'
+        elif '深 a' in query.lower() or '深圳' in query:
+            result['market'] = 'sz'
         elif '创业板' in query:
-            conditions['market'] = 'cyb'
+            result['market'] = 'cyb'
         elif '科创板' in query:
-            conditions['market'] = 'kcb'
-        elif '北交所' in query:
-            conditions['market'] = 'bj'
+            result['market'] = 'kcb'
+        elif '北交所' in query or '京' in query:
+            result['market'] = 'bj'
         
-        logger.info(f"NLP 解析完成：{query} -> {conditions}")
-        return conditions
+        # 检测行业/概念
+        industry_match = re.search(r'(行业 | 所属)(为 | 是 | 属于)?([^\s,，.。]+)', query)
+        if industry_match:
+            result['industry'] = industry_match.group(3)
+        
+        concept_match = re.search(r'(概念 | 题材)(为 | 是 | 属于)?([^\s,，.。]+)', query)
+        if concept_match:
+            result['concept'] = concept_match.group(3)
+        
+        # 提取数值条件
+        conditions = self._extract_numeric_conditions(query)
+        result['conditions'].extend(conditions)
+        
+        # 检测趋势相关条件
+        if any(kw in query for kw in ['趋势向上', '均线多头', '股价上涨']):
+            result['conditions'].append({
+                'field': 'trend_score',
+                'operator': '>',
+                'value': 60
+            })
+        
+        # 检测股东人数变化
+        if '股东人数下降' in query or '股东减少' in query or '筹码集中' in query:
+            result['conditions'].append({
+                'field': 'holder_change',
+                'operator': '<',
+                'value': 0
+            })
+        
+        if '股东人数连续下降' in query or '连续减少' in query:
+            result['conditions'].append({
+                'field': 'holder_consecutive_decrease',
+                'operator': '>=',
+                'value': 2  # 至少连续 2 期下降
+            })
+        
+        # 检测排序要求
+        if '按.*排序' in query or '排序' in query:
+            if '涨幅' in query:
+                result['sort_by'] = 'change_pct'
+            elif '市值' in query:
+                result['sort_by'] = 'market_cap'
+            elif 'pe' in query.lower() or '市盈率' in query:
+                result['sort_by'] = 'pe_ratio'
+            elif '评分' in query:
+                result['sort_by'] = 'total_score'
+        
+        return result
     
-    def _extract_numeric_condition(self, text: str, keyword: str) -> Optional[Tuple[float, Optional[float]]]:
-        """
-        提取数值条件
+    def _extract_numeric_conditions(self, query: str) -> List[Dict[str, Any]]:
+        """提取数值型条件"""
+        conditions = []
         
-        Returns:
-            (min_value, max_value) 或 None
-        """
-        # 查找包含关键词的句子
+        # 模式：字段 + 操作符 + 数值
+        # 例如："ROE 大于 15%", "PE 低于 30", "净利润增长超过 20%"
+        
         patterns = [
-            rf'{keyword}[\s]*[大于 | 超过 | >][\s]*(\d+(?:\.\d+)?)',
-            rf'{keyword}[\s]*[小于 | <][\s]*(\d+(?:\.\d+)?)',
-            rf'{keyword}[\s]*[在][\s]*(\d+(?:\.\d+)?)\s*[-~至到]\s*(\d+(?:\.\d+)?)',
-            rf'(\d+(?:\.\d+)?)\s*[%]?[\s]*[大于 | 超过][\s]*{keyword}',
-            rf'{keyword}[\s]*(\d+(?:\.\d+)?)\s*[-~至到]\s*(\d+(?:\.\d+)?)',
+            # ROE
+            (r'roe\s*(?:的)?(?:值)?\s*([\u4e00-\u9fa5]+)\s*(\d+(?:\.\d+)?)', 'roe'),
+            (r'净资产收益率\s*([\u4e00-\u9fa5]+)\s*(\d+(?:\.\d+)?)', 'roe'),
+            
+            # PE
+            (r'pe\s*(?:的)?(?:值)?\s*([\u4e00-\u9fa5]+)\s*(\d+(?:\.\d+)?)', 'pe_ratio'),
+            (r'市盈率\s*([\u4e00-\u9fa5]+)\s*(\d+(?:\.\d+)?)', 'pe_ratio'),
+            
+            # PB
+            (r'pb\s*(?:的)?(?:值)?\s*([\u4e00-\u9fa5]+)\s*(\d+(?:\.\d+)?)', 'pb_ratio'),
+            (r'市净率\s*([\u4e00-\u9fa5]+)\s*(\d+(?:\.\d+)?)', 'pb_ratio'),
+            
+            # 营收增长
+            (r'(?:营收 | 营业收入 | 收入)\s*(?:增长)?\s*([\u4e00-\u9fa5]+)\s*(\d+(?:\.\d+)?)', 'revenue_growth'),
+            
+            # 净利润增长
+            (r'(?:净利润 | 利润)\s*(?:增长)?\s*([\u4e00-\u9fa5]+)\s*(\d+(?:\.\d+)?)', 'net_profit_growth'),
+            
+            # 毛利率
+            (r'毛利率\s*([\u4e00-\u9fa5]+)\s*(\d+(?:\.\d+)?)', 'gross_margin'),
+            
+            # 市值
+            (r'市值\s*([\u4e00-\u9fa5]+)\s*(\d+(?:\.\d+)?)\s*(亿 | 万)?', 'market_cap'),
         ]
         
-        for pattern in patterns:
-            match = re.search(pattern, text, re.IGNORECASE)
-            if match:
-                groups = match.groups()
-                if len(groups) == 2 and groups[1]:
-                    return (float(groups[0]), float(groups[1]))
-                elif len(groups) >= 1:
-                    return (float(groups[0]), None)
+        for pattern, field in patterns:
+            matches = re.findall(pattern, query, re.IGNORECASE)
+            for match in matches:
+                if len(match) >= 2:
+                    op_text = match[0]
+                    value = float(match[1])
+                    
+                    # 处理单位
+                    if len(match) > 2 and match[2]:
+                        if match[2] == '亿':
+                            value *= 1e8
+                        elif match[2] == '万':
+                            value *= 1e4
+                    
+                    # 转换操作符
+                    operator = self._parse_operator(op_text)
+                    if operator:
+                        conditions.append({
+                            'field': field,
+                            'operator': operator,
+                            'value': value
+                        })
         
-        return None
+        return conditions
     
-    def _convert_to_days(self, num: int, unit: str) -> int:
-        """将时间单位转换为天数"""
-        unit_map = {
-            '天': 1,
-            '日': 1,
-            '周': 7,
-            '月': 30,
-            '年': 365,
+    def _parse_operator(self, op_text: str) -> Optional[str]:
+        """将中文操作符转换为符号"""
+        for cn, symbol in self.OPERATOR_MAP.items():
+            if cn in op_text:
+                return symbol
+        return '>'  # 默认大于
+    
+    def validate_conditions(self, conditions: List[Dict]) -> bool:
+        """验证条件的合法性"""
+        valid_fields = {
+            'roe', 'revenue_growth', 'net_profit_growth', 'gross_margin', 
+            'net_margin', 'pe_ratio', 'pb_ratio', 'market_cap',
+            'trend_score', 'holder_change', 'total_score'
         }
-        return num * unit_map.get(unit, 1)
-    
-    def to_filter_function(self, conditions: Dict[str, Any]):
-        """
-        将条件转换为筛选函数
+        valid_operators = {'>', '<', '>=', '<=', '=', 'between'}
         
-        Returns:
-            可用于 pandas DataFrame 筛选的函数字符串
-        """
-        filters = []
+        for cond in conditions:
+            if cond.get('field') not in valid_fields:
+                logger.warning(f"无效字段：{cond.get('field')}")
+                return False
+            if cond.get('operator') not in valid_operators:
+                logger.warning(f"无效操作符：{cond.get('operator')}")
+                return False
         
-        # 基本面条件
-        fundamental = conditions.get('fundamental', {})
-        
-        if 'roe_min' in fundamental:
-            filters.append(f"roe >= {fundamental['roe_min']}")
-        
-        if 'revenue_growth_min' in fundamental:
-            filters.append(f"revenue_growth >= {fundamental['revenue_growth_min']}")
-        
-        if 'net_profit_growth_min' in fundamental:
-            filters.append(f"net_profit_growth >= {fundamental['net_profit_growth_min']}")
-        
-        if 'pe_max' in fundamental:
-            filters.append(f"pe <= {fundamental['pe_max']}")
-        
-        if 'pe_min' in fundamental:
-            filters.append(f"pe >= {fundamental['pe_min']}")
-        
-        if 'market_cap_min' in fundamental:
-            filters.append(f"market_cap >= {fundamental['market_cap_min']}")
-        
-        # 返回筛选条件字符串
-        return ' & '.join(filters) if filters else None
+        return True
 
 
-# 测试
-if __name__ == '__main__':
-    parser = NLPParser()
-    
-    test_queries = [
-        "帮我找出 ROE 大于 15% 的股票",
-        "净利润增长超过 20%，PE 低于 30",
-        "最近半年趋势向上，股东人数持续下降",
-        "营收增长大于 10%，市值在 50 亿到 500 亿之间",
-        "ROE 大于 15%，净利润增长超过 20%，估值低于行业平均，股东人数连续下降",
-    ]
-    
-    for q in test_queries:
-        result = parser.parse(q)
-        print(f"\n查询：{q}")
-        print(f"结果：{result}")
+# 全局单例
+nlp_parser = NLPParser()
