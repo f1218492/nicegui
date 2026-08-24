@@ -1,46 +1,72 @@
+#!/usr/bin/env python3
 """
-A 股数据分析终端 - 主程序入口
+A 股智能量化分析终端 - 主程序入口
 """
 import sys
-import os
+import asyncio
+import logging
+from pathlib import Path
 
-# 添加项目根目录到路径
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# 添加项目路径
+sys.path.insert(0, str(Path(__file__).parent))
 
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtCore import Qt
+from qasync import QAsyncioApplication
+
+from config.settings import settings
+from data.db.database import init_db
 from ui.main_window import MainWindow
-from utils.logger import get_logger
-
-logger = get_logger(__name__)
 
 
-def main():
-    """主函数"""
-    try:
-        # 创建应用
-        app = QApplication(sys.argv)
-        app.setApplicationName("A 股数据分析终端")
-        
-        # 设置高 DPI 支持
-        app.setHighDpiScaleFactorRoundingPolicy(
-            Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
-        )
-        
-        # 设置样式
-        app.setStyle('Fusion')
-        
-        # 创建主窗口
-        window = MainWindow()
-        window.show()
-        
-        # 运行应用
-        sys.exit(app.exec())
-        
-    except Exception as e:
-        logger.error(f"程序启动失败：{e}")
-        raise
+def setup_logging():
+    """配置日志系统"""
+    log_dir = Path(settings.log_dir)
+    log_dir.mkdir(exist_ok=True)
+    
+    logging.basicConfig(
+        level=getattr(logging, settings.log_level),
+        format=settings.log_format,
+        handlers=[
+            logging.FileHandler(log_dir / 'app.log', encoding='utf-8'),
+            logging.StreamHandler()
+        ]
+    )
+    
+    logger = logging.getLogger(__name__)
+    logger.info("A 股智能量化分析终端启动")
+    return logger
+
+
+async def main():
+    """异步主函数"""
+    # 初始化数据库
+    init_db()
+    
+    # 创建应用
+    app = QAsyncioApplication(sys.argv)
+    app.setStyle('Fusion')
+    
+    # 设置默认字体
+    from PyQt6.QtGui import QFont
+    font = QFont('Microsoft YaHei', 9)
+    app.setFont(font)
+    
+    # 创建主窗口
+    window = MainWindow()
+    window.show()
+    
+    # 运行事件循环
+    await app.exec_()
 
 
 if __name__ == '__main__':
-    main()
+    # 设置日志
+    logger = setup_logging()
+    
+    try:
+        # 运行异步主函数
+        asyncio.run(main())
+    except Exception as e:
+        logger.exception(f"程序异常退出：{e}")
+        sys.exit(1)

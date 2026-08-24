@@ -1,368 +1,380 @@
 """
 主窗口
+包含菜单栏、工具栏、状态栏和中央工作区
 """
 from PyQt6.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, 
-    QTreeWidget, QTreeWidgetItem, QStackedWidget,
-    QLabel, QPushButton, QLineEdit, QFrame, QSplitter,
-    QMessageBox, QProgressBar, QStatusBar
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QMenuBar, QMenu, QStatusBar, QToolBar,
+    QTabWidget, QSplitter, QLabel, QPushButton,
+    QFrame, QSizePolicy
 )
-from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QFont, QIcon
+from PyQt6.QtCore import Qt, QSize
+from PyQt6.QtGui import QAction, QIcon, QFont
 
-import pandas as pd
-from widgets.stock_table import StockTable
-from widgets.kline_chart import KLineChart
-from workers.market_worker import MarketWorker
-from workers.history_worker import HistoryWorker
-from services.market_service import MarketService
-from utils.formatter import format_price, format_pct
-from utils.logger import get_logger
+import logging
 
-logger = get_logger(__name__)
+logger = logging.getLogger(__name__)
 
 
 class MainWindow(QMainWindow):
-    """主窗口"""
+    """主窗口类"""
     
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("A 股数据分析终端")
-        self.setMinimumSize(1200, 800)
         
-        self._current_stock_code = ''
-        self._current_stock_name = ''
-        self._market_data: pd.DataFrame = pd.DataFrame()
+        self.setWindowTitle("A 股智能量化分析终端")
+        self.setMinimumSize(1280, 800)
         
-        self._setup_ui()
-        self._setup_timers()
-        self._load_initial_data()
+        # 初始化 UI
+        self._init_menu_bar()
+        self._init_tool_bar()
+        self._init_central_widget()
+        self._init_status_bar()
+        
+        # 应用样式
+        self._apply_styles()
+        
+        logger.info("主窗口初始化完成")
     
-    def _setup_ui(self):
-        """初始化 UI"""
-        central_widget = QWidget()
-        self.setCentralWidget(central_widget)
-        main_layout = QVBoxLayout(central_widget)
+    def _init_menu_bar(self):
+        """初始化菜单栏"""
+        menubar = self.menuBar()
         
-        # 顶部工具栏
-        toolbar = self._create_toolbar()
-        main_layout.addWidget(toolbar)
+        # 文件菜单
+        file_menu = menubar.addMenu("文件 (&F)")
         
-        # 市场概览
-        overview = self._create_overview_panel()
-        main_layout.addWidget(overview)
+        exit_action = QAction("退出 (&X)", self)
+        exit_action.setShortcut("Ctrl+Q")
+        exit_action.triggered.connect(self.close)
+        file_menu.addAction(exit_action)
         
-        # 主内容区域
-        content = self._create_content_area()
-        main_layout.addWidget(content)
+        # 数据菜单
+        data_menu = menubar.addMenu("数据 (&D)")
         
-        # 状态栏
-        self.statusBar().showMessage("就绪")
+        update_action = QAction("更新数据 (&U)", self)
+        update_action.setShortcut("F5")
+        data_menu.addAction(update_action)
+        
+        # 分析菜单
+        analysis_menu = menubar.addMenu("分析 (&A)")
+        
+        stock_analysis_action = QAction("个股分析 (&S)", self)
+        analysis_menu.addAction(stock_analysis_action)
+        
+        industry_action = QAction("行业分析 (&I)", self)
+        analysis_menu.addAction(industry_action)
+        
+        concept_action = QAction("概念分析 (&C)", self)
+        analysis_menu.addAction(concept_action)
+        
+        screening_action = QAction("智能选股 (&N)", self)
+        screening_action.setShortcut("Ctrl+N")
+        analysis_menu.addAction(screening_action)
+        
+        # AI 菜单
+        ai_menu = menubar.addMenu("AI(&A)")
+        
+        chat_action = QAction("AI 对话 (&C)", self)
+        ai_menu.addAction(chat_action)
+        
+        # 设置菜单
+        settings_menu = menubar.addMenu("设置 (&S)")
+        
+        config_action = QAction("配置 (&C)", self)
+        settings_menu.addAction(config_action)
+        
+        # 帮助菜单
+        help_menu = menubar.addMenu("帮助 (&H)")
+        
+        about_action = QAction("关于 (&A)", self)
+        help_menu.addAction(about_action)
     
-    def _create_toolbar(self) -> QWidget:
-        """创建工具栏"""
-        toolbar = QFrame()
-        toolbar.setFrameStyle(QFrame.Shape.StyledPanel)
-        layout = QHBoxLayout(toolbar)
+    def _init_tool_bar(self):
+        """初始化工具栏"""
+        toolbar = QToolBar("主工具栏")
+        toolbar.setMovable(False)
+        toolbar.setIconSize(QSize(24, 24))
+        self.addToolBar(toolbar)
         
-        # 标题
-        title = QLabel("📈 A 股数据分析终端")
-        title.setFont(QFont("Arial", 16, QFont.Weight.Bold))
-        layout.addWidget(title)
+        # 添加常用工具按钮（占位）
+        btn_update = QPushButton("🔄 更新")
+        btn_update.setToolTip("更新行情数据")
+        toolbar.addWidget(btn_update)
         
-        layout.addStretch()
+        toolbar.addSeparator()
         
-        # 搜索框
-        self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("输入股票代码或名称...")
-        self.search_input.setFixedWidth(200)
-        self.search_input.returnPressed.connect(self._on_search)
-        layout.addWidget(self.search_input)
+        btn_screen = QPushButton("🔍 选股")
+        btn_screen.setToolTip("智能选股")
+        toolbar.addWidget(btn_screen)
         
-        # 搜索按钮
-        search_btn = QPushButton("搜索")
-        search_btn.clicked.connect(self._on_search)
-        layout.addWidget(search_btn)
+        toolbar.addSeparator()
         
-        # 刷新按钮
-        refresh_btn = QPushButton("🔄 刷新")
-        refresh_btn.clicked.connect(self._on_refresh)
-        layout.addWidget(refresh_btn)
-        
-        return toolbar
+        btn_ai = QPushButton("🤖 AI")
+        btn_ai.setToolTip("AI 分析")
+        toolbar.addWidget(btn_ai)
     
-    def _create_overview_panel(self) -> QWidget:
-        """创建市场概览面板"""
-        panel = QFrame()
-        panel.setFrameStyle(QFrame.Shape.Box)
-        layout = QHBoxLayout(panel)
+    def _init_central_widget(self):
+        """初始化中央工作区"""
+        central = QWidget()
+        self.setCentralWidget(central)
         
-        # 上证指数
-        self.sh_label = QLabel("上证指数：--")
-        self.sh_label.setStyleSheet("font-size: 14px; font-weight: bold;")
-        layout.addWidget(self.sh_label)
+        layout = QVBoxLayout(central)
+        layout.setContentsMargins(0, 0, 0, 0)
         
-        # 深证成指
-        self.sz_label = QLabel("深证成指：--")
-        self.sz_label.setStyleSheet("font-size: 14px; font-weight: bold;")
-        layout.addWidget(self.sz_label)
+        # 创建标签页
+        tabs = QTabWidget()
         
-        # 创业板指
-        self.cyb_label = QLabel("创业板指：--")
-        self.cyb_label.setStyleSheet("font-size: 14px; font-weight: bold;")
-        layout.addWidget(self.cyb_label)
+        # 首页 Tab
+        home_tab = self._create_home_tab()
+        tabs.addTab(home_tab, "📊 首页")
         
-        layout.addStretch()
+        # 行情 Tab
+        quote_tab = self._create_quote_tab()
+        tabs.addTab(quote_tab, "📈 行情")
         
-        # 最后更新时间
-        self.time_label = QLabel("")
-        layout.addWidget(self.time_label)
+        # 选股 Tab
+        screen_tab = self._create_screen_tab()
+        tabs.addTab(screen_tab, "🎯 选股")
         
-        return panel
+        # 行业 Tab
+        industry_tab = self._create_industry_tab()
+        tabs.addTab(industry_tab, "🏭 行业")
+        
+        # 概念 Tab
+        concept_tab = self._create_concept_tab()
+        tabs.addTab(concept_tab, "💡 概念")
+        
+        # AI 对话 Tab
+        ai_tab = self._create_ai_tab()
+        tabs.addTab(ai_tab, "🤖 AI")
+        
+        layout.addWidget(tabs)
     
-    def _create_content_area(self) -> QWidget:
-        """创建内容区域"""
-        splitter = QSplitter(Qt.Orientation.Horizontal)
+    def _create_home_tab(self) -> QWidget:
+        """创建首页 Tab"""
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
         
-        # 左侧导航
-        left_panel = self._create_left_panel()
-        splitter.addWidget(left_panel)
-        splitter.setStretchFactor(0, 1)
+        # 市场概览区域
+        overview_frame = QFrame()
+        overview_frame.setObjectName("overviewFrame")
+        overview_layout = QHBoxLayout(overview_frame)
         
-        # 右侧内容
-        right_panel = self._create_right_panel()
-        splitter.addWidget(right_panel)
-        splitter.setStretchFactor(1, 4)
+        # 上证指数卡片
+        sh_card = self._create_market_card("上证指数", "3052.14", "+0.85%", "#d32f2f")
+        overview_layout.addWidget(sh_card)
         
-        return splitter
+        # 深证成指卡片
+        sz_card = self._create_market_card("深证成指", "9623.45", "+1.12%", "#d32f2f")
+        overview_layout.addWidget(sz_card)
+        
+        # 创业板指卡片
+        cyb_card = self._create_market_card("创业板指", "1876.32", "+1.45%", "#d32f2f")
+        overview_layout.addWidget(cyb_card)
+        
+        # 北证 50 卡片
+        bj_card = self._create_market_card("北证 50", "785.21", "-0.32%", "#2e7d32")
+        overview_layout.addWidget(bj_card)
+        
+        layout.addWidget(overview_frame)
+        
+        # 占位内容
+        placeholder = QLabel("欢迎使用 A 股智能量化分析终端\n\n请在上方标签页选择功能模块")
+        placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        placeholder.setFont(QFont("Microsoft YaHei", 14))
+        layout.addWidget(placeholder)
+        
+        return widget
     
-    def _create_left_panel(self) -> QWidget:
-        """创建左侧导航面板"""
-        panel = QFrame()
-        panel.setFrameStyle(QFrame.Shape.StyledPanel)
-        layout = QVBoxLayout(panel)
+    def _create_market_card(self, name: str, value: str, change: str, color: str) -> QFrame:
+        """创建市场卡片"""
+        card = QFrame()
+        card.setObjectName("marketCard")
+        card.setMinimumSize(200, 100)
+        card.setMaximumHeight(120)
         
-        # 导航树
-        self.nav_tree = QTreeWidget()
-        self.nav_tree.setHeaderLabel("功能导航")
-        self.nav_tree.setExpandsOnDoubleClick(False)
+        layout = QVBoxLayout(card)
         
-        # 行情菜单
-        market_item = QTreeWidgetItem(["📊 行情"])
-        market_item.addChild(QTreeWidgetItem(["全部 A 股"]))
-        market_item.addChild(QTreeWidgetItem(["沪 A"]))
-        market_item.addChild(QTreeWidgetItem(["深 A"]))
-        market_item.addChild(QTreeWidgetItem(["创业板"]))
-        market_item.addChild(QTreeWidgetItem(["科创板"]))
-        market_item.addChild(QTreeWidgetItem(["北交所"]))
-        self.nav_tree.addTopLevelItem(market_item)
+        label_name = QLabel(name)
+        label_name.setFont(QFont("Microsoft YaHei", 11))
+        layout.addWidget(label_name)
         
-        # 行业板块
-        industry_item = QTreeWidgetItem(["🏭 行业板块"])
-        industry_item.addChild(QTreeWidgetItem(["行业排行"]))
-        industry_item.addChild(QTreeWidgetItem(["行业成分"]))
-        self.nav_tree.addTopLevelItem(industry_item)
+        label_value = QLabel(value)
+        label_value.setFont(QFont("Arial", 18, QFont.Weight.Bold))
+        layout.addWidget(label_value)
         
-        # 概念板块
-        concept_item = QTreeWidgetItem(["💡 概念板块"])
-        concept_item.addChild(QTreeWidgetItem(["概念排行"]))
-        concept_item.addChild(QTreeWidgetItem(["概念成分"]))
-        self.nav_tree.addTopLevelItem(concept_item)
+        label_change = QLabel(change)
+        label_change.setFont(QFont("Arial", 12))
+        label_change.setStyleSheet(f"color: {color};")
+        layout.addWidget(label_change)
         
-        # 财务分析
-        finance_item = QTreeWidgetItem(["💰 财务分析"])
-        finance_item.addChild(QTreeWidgetItem(["财务指标"]))
-        finance_item.addChild(QTreeWidgetItem(["利润表"]))
-        finance_item.addChild(QTreeWidgetItem(["资产负债表"]))
-        finance_item.addChild(QTreeWidgetItem(["现金流量表"]))
-        self.nav_tree.addTopLevelItem(finance_item)
-        
-        # 股东分析
-        holder_item = QTreeWidgetItem(["👥 股东分析"])
-        holder_item.addChild(QTreeWidgetItem(["股东人数"]))
-        holder_item.addChild(QTreeWidgetItem(["十大股东"]))
-        self.nav_tree.addTopLevelItem(holder_item)
-        
-        self.nav_tree.itemClicked.connect(self._on_nav_clicked)
-        layout.addWidget(self.nav_tree)
-        
-        return panel
+        return card
     
-    def _create_right_panel(self) -> QWidget:
-        """创建右侧内容面板"""
-        panel = QWidget()
-        layout = QVBoxLayout(panel)
+    def _create_quote_tab(self) -> QWidget:
+        """创建行情 Tab"""
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
         
-        # 页面堆栈
-        self.stack = QStackedWidget()
+        label = QLabel("行情页面 - 待实现\n\n显示实时行情列表、K 线图等")
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        label.setFont(QFont("Microsoft YaHei", 12))
+        layout.addWidget(label)
         
-        # 行情页面
-        market_page = QWidget()
-        market_layout = QVBoxLayout(market_page)
-        self.stock_table = StockTable()
-        self.stock_table.stock_selected.connect(self._on_stock_selected)
-        market_layout.addWidget(self.stock_table)
-        self.stack.addWidget(market_page)
-        
-        # 个股详情页面
-        detail_page = QWidget()
-        detail_layout = QVBoxLayout(detail_page)
-        
-        # 股票信息
-        self.stock_info_label = QLabel("")
-        self.stock_info_label.setStyleSheet("font-size: 16px; font-weight: bold; padding: 10px;")
-        detail_layout.addWidget(self.stock_info_label)
-        
-        # K 线图
-        self.kline_chart = KLineChart()
-        self.kline_chart.period_changed.connect(self._on_period_changed)
-        self.kline_chart.adjust_changed.connect(self._on_adjust_changed)
-        detail_layout.addWidget(self.kline_chart)
-        
-        self.stack.addWidget(detail_page)
-        
-        layout.addWidget(self.stack)
-        
-        return panel
+        return widget
     
-    def _setup_timers(self):
-        """设置定时器"""
-        # 自动刷新定时器（5 分钟）
-        self.refresh_timer = QTimer(self)
-        self.refresh_timer.timeout.connect(self._on_refresh)
-        self.refresh_timer.start(300000)  # 5 分钟
-    
-    def _load_initial_data(self):
-        """加载初始数据"""
-        self.statusBar().showMessage("正在加载行情数据...")
+    def _create_screen_tab(self) -> QWidget:
+        """创建选股 Tab"""
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
         
-        # 启动 Worker 获取行情
-        self.worker = MarketWorker(task_type='spot')
-        self.worker.data_ready.connect(self._on_market_data_ready)
-        self.worker.overview_ready.connect(self._on_overview_ready)
-        self.worker.error_occurred.connect(self._on_error)
-        self.worker.finished_signal.connect(lambda: self.statusBar().showMessage("就绪"))
-        self.worker.start()
+        label = QLabel("智能选股页面 - 待实现\n\n支持自然语言选股条件输入")
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        label.setFont(QFont("Microsoft YaHei", 12))
+        layout.addWidget(label)
         
-        # 获取市场概览
-        self.overview_worker = MarketWorker(task_type='overview')
-        self.overview_worker.overview_ready.connect(self._on_overview_ready)
-        self.overview_worker.start()
+        return widget
     
-    def _on_market_data_ready(self, df: pd.DataFrame):
-        """市场数据就绪"""
-        self._market_data = df
-        self.stock_table.set_data(df)
-        self.statusBar().showMessage(f"已加载 {len(df)} 只股票行情")
+    def _create_industry_tab(self) -> QWidget:
+        """创建行业 Tab"""
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        
+        label = QLabel("行业分析页面 - 待实现\n\n显示行业板块排行、成分股等")
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        label.setFont(QFont("Microsoft YaHei", 12))
+        layout.addWidget(label)
+        
+        return widget
     
-    def _on_overview_ready(self, overview: dict):
-        """市场概览就绪"""
+    def _create_concept_tab(self) -> QWidget:
+        """创建概念 Tab"""
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        
+        label = QLabel("概念分析页面 - 待实现\n\n显示概念板块排行、热度等")
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        label.setFont(QFont("Microsoft YaHei", 12))
+        layout.addWidget(label)
+        
+        return widget
+    
+    def _create_ai_tab(self) -> QWidget:
+        """创建 AI Tab"""
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        
+        label = QLabel("AI 对话页面 - 待实现\n\n与 AI 分析师对话，获取投资建议")
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        label.setFont(QFont("Microsoft YaHei", 12))
+        layout.addWidget(label)
+        
+        return widget
+    
+    def _init_status_bar(self):
+        """初始化状态栏"""
+        statusbar = QStatusBar()
+        self.setStatusBar(statusbar)
+        
+        # 左侧状态
+        status_left = QLabel("就绪")
+        statusbar.addWidget(status_left)
+        
+        statusbar.addPermanentWidget(QLabel("|"))
+        
+        # 数据源状态
+        status_data = QLabel("数据源：AKShare")
+        statusbar.addPermanentWidget(status_data)
+        
+        statusbar.addPermanentWidget(QLabel("|"))
+        
+        # AI 状态
+        status_ai = QLabel("AI: 未配置")
+        statusbar.addPermanentWidget(status_ai)
+        
+        statusbar.addPermanentWidget(QLabel("|"))
+        
+        # 时间
         from datetime import datetime
-        
-        if 'sh' in overview:
-            sh = overview['sh']
-            pct_str = format_pct(sh.get('pct_chg', 0))
-            color = 'color: red;' if sh.get('pct_chg', 0) > 0 else 'color: green;'
-            self.sh_label.setText(f"{sh['name']}: {format_price(sh['price'])} ({pct_str})")
-            self.sh_label.setStyleSheet(f"font-size: 14px; font-weight: bold; {color}")
-        
-        if 'sz' in overview:
-            sz = overview['sz']
-            pct_str = format_pct(sz.get('pct_chg', 0))
-            color = 'color: red;' if sz.get('pct_chg', 0) > 0 else 'color: green;'
-            self.sz_label.setText(f"{sz['name']}: {format_price(sz['price'])} ({pct_str})")
-            self.sz_label.setStyleSheet(f"font-size: 14px; font-weight: bold; {color}")
-        
-        if 'cyb' in overview:
-            cyb = overview['cyb']
-            pct_str = format_pct(cyb.get('pct_chg', 0))
-            color = 'color: red;' if cyb.get('pct_chg', 0) > 0 else 'color: green;'
-            self.cyb_label.setText(f"{cyb['name']}: {format_price(cyb['price'])} ({pct_str})")
-            self.cyb_label.setStyleSheet(f"font-size: 14px; font-weight: bold; {color}")
-        
-        self.time_label.setText(datetime.now().strftime("%H:%M:%S"))
+        status_time = QLabel(datetime.now().strftime("%Y-%m-%d %H:%M"))
+        statusbar.addPermanentWidget(status_time)
     
-    def _on_stock_selected(self, code: str, name: str):
-        """股票被选中"""
-        self._current_stock_code = code
-        self._current_stock_name = name
-        
-        self.stock_info_label.setText(f"{name} ({code})")
-        self.stack.setCurrentIndex(1)  # 切换到详情页
-        
-        # 加载 K 线数据
-        self._load_kline_data(code)
-    
-    def _load_kline_data(self, code: str):
-        """加载 K 线数据"""
-        self.statusBar().showMessage(f"正在加载 {code} 历史数据...")
-        
-        worker = HistoryWorker(symbol=code)
-        worker.data_ready.connect(self.kline_chart.set_data)
-        worker.error_occurred.connect(self._on_error)
-        worker.finished_signal.connect(lambda: self.statusBar().showMessage("就绪"))
-        worker.start()
-    
-    def _on_period_changed(self, period: str):
-        """周期变化"""
-        if self._current_stock_code:
-            self._load_kline_data(self._current_stock_code)
-    
-    def _on_adjust_changed(self, adjust: str):
-        """复权变化"""
-        if self._current_stock_code:
-            self._load_kline_data(self._current_stock_code)
-    
-    def _on_search(self):
-        """搜索股票"""
-        keyword = self.search_input.text().strip()
-        if not keyword:
-            return
-        
-        self.statusBar().showMessage(f"搜索：{keyword}")
-        
-        worker = MarketWorker(task_type='search', filters={'keyword': keyword})
-        worker.data_ready.connect(self.stock_table.set_data)
-        worker.error_occurred.connect(self._on_error)
-        worker.finished_signal.connect(lambda: self.statusBar().showMessage("就绪"))
-        worker.start()
-    
-    def _on_refresh(self):
-        """刷新数据"""
-        self.statusBar().showMessage("正在刷新数据...")
-        
-        worker = MarketWorker(task_type='spot')
-        worker.data_ready.connect(self._on_market_data_ready)
-        worker.overview_ready.connect(self._on_overview_ready)
-        worker.error_occurred.connect(self._on_error)
-        worker.finished_signal.connect(lambda: self.statusBar().showMessage("就绪"))
-        worker.start()
-    
-    def _on_nav_clicked(self, item: QTreeWidgetItem, column: int):
-        """导航点击"""
-        text = item.text(column)
-        
-        if text == "全部 A 股":
-            self.stack.setCurrentIndex(0)
-            self._on_refresh()
-        elif text in ["沪 A", "深 A", "创业板", "科创板", "北交所"]:
-            self.stack.setCurrentIndex(0)
-            # TODO: 实现市场筛选
-            QMessageBox.information(self, "提示", f"{text}筛选功能开发中...")
-        elif text in ["行业排行", "行业成分", "概念排行", "概念成分"]:
-            QMessageBox.information(self, "提示", "板块功能开发中...")
-        elif text in ["财务指标", "利润表", "资产负债表", "现金流量表"]:
-            QMessageBox.information(self, "提示", "财务功能开发中...")
-        elif text in ["股东人数", "十大股东"]:
-            QMessageBox.information(self, "提示", "股东功能开发中...")
-    
-    def _on_error(self, error_msg: str):
-        """错误处理"""
-        logger.error(error_msg)
-        self.statusBar().showMessage(f"错误：{error_msg}")
-        QMessageBox.warning(self, "错误", error_msg)
-    
-    def closeEvent(self, event):
-        """关闭事件"""
-        self.refresh_timer.stop()
-        event.accept()
+    def _apply_styles(self):
+        """应用样式表"""
+        self.setStyleSheet("""
+            QMainWindow {
+                background-color: #f5f5f5;
+            }
+            
+            QMenuBar {
+                background-color: #ffffff;
+                border-bottom: 1px solid #e0e0e0;
+            }
+            
+            QMenuBar::item:selected {
+                background-color: #e3f2fd;
+            }
+            
+            QMenu {
+                background-color: #ffffff;
+                border: 1px solid #e0e0e0;
+            }
+            
+            QMenu::item:selected {
+                background-color: #e3f2fd;
+            }
+            
+            QToolBar {
+                background-color: #ffffff;
+                border-bottom: 1px solid #e0e0e0;
+                padding: 4px;
+            }
+            
+            QTabWidget::pane {
+                border: none;
+                background-color: #ffffff;
+            }
+            
+            QTabBar::tab {
+                background-color: #f5f5f5;
+                border: 1px solid #e0e0e0;
+                border-bottom: none;
+                padding: 8px 16px;
+                margin-right: 2px;
+            }
+            
+            QTabBar::tab:selected {
+                background-color: #ffffff;
+                border-top: 2px solid #1976d2;
+            }
+            
+            QFrame#overviewFrame {
+                background-color: #ffffff;
+                border: 1px solid #e0e0e0;
+                border-radius: 8px;
+                margin: 8px;
+            }
+            
+            QFrame#marketCard {
+                background-color: #fafafa;
+                border: 1px solid #e0e0e0;
+                border-radius: 8px;
+                padding: 8px;
+            }
+            
+            QPushButton {
+                background-color: #1976d2;
+                color: white;
+                border: none;
+                border-radius: 4px;
+                padding: 6px 12px;
+            }
+            
+            QPushButton:hover {
+                background-color: #1565c0;
+            }
+            
+            QStatusBar {
+                background-color: #ffffff;
+                border-top: 1px solid #e0e0e0;
+            }
+        """)

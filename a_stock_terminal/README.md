@@ -1,39 +1,53 @@
-# A 股数据分析终端
+# A 股智能量化分析终端
 
-基于 PyQt6 + AKShare + Pandas + SQLite 的 A 股数据分析终端。
+基于 PyQt6 + AKShare + AI 的 A 股智能量化分析工具
 
 ## 功能特点
 
-- 📊 **实时行情**: 获取沪深京 A 股实时行情数据
-- 📈 **K 线图**: 支持日/周/月 K 线，前复权/后复权/不复权
-- 🔍 **股票搜索**: 按代码或名称搜索股票
-- 🏭 **行业板块**: 行业排行榜及成分股
-- 💡 **概念板块**: 概念排行榜及成分股  
-- 💰 **财务分析**: 财务指标、三大报表
-- 👥 **股东分析**: 股东人数变化、十大股东
+### 📊 五维评分体系
+- **基本面 (30%)**: ROE、营收增长、净利润增长、毛利率、净利率
+- **技术趋势 (25%)**: 均线排列、MACD、RSI、成交量
+- **估值 (20%)**: PE、PB、市值适中
+- **行业景气 (15%)**: 行业强度、板块轮动
+- **筹码 (10%)**: 股东人数变化、筹码集中度
 
-## 技术栈
+### 🤖 AI 智能分析
+- 支持多种 AI 模型：OpenAI、DeepSeek、Qwen、Ollama
+- 个股深度分析
+- 财报解读
+- 行业/概念分析
+- 自然语言选股
 
-| 模块 | 技术 |
-|------|------|
-| GUI | PyQt6 |
-| 数据源 | AKShare |
-| 数据处理 | Pandas |
-| 本地数据库 | SQLite |
-| ORM | SQLAlchemy |
-| K 线图 | PyQtGraph |
-| 多线程 | QThread |
+### 📈 数据覆盖
+- 沪深京 A 股实时行情
+- 历史 K 线数据
+- 完整财务指标
+- 股东人数及十大股东
+- 行业/概念板块
 
-## 安装依赖
+## 快速开始
+
+### 安装依赖
 
 ```bash
 pip install -r requirements.txt
 ```
 
-## 运行程序
+### 配置 AI（可选）
+
+编辑 `config/settings.yaml`:
+
+```yaml
+ai:
+  provider: openai  # 或 deepseek, qwen, ollama
+  api_key: your_api_key
+  api_base: https://api.openai.com/v1
+  model: gpt-4o-mini
+```
+
+### 运行程序
 
 ```bash
-cd a_stock_terminal
 python main.py
 ```
 
@@ -41,71 +55,81 @@ python main.py
 
 ```
 a_stock_terminal/
-│
-├── main.py                 # 程序入口
-├── requirements.txt        # 依赖包
-│
-├── config/
-│   └── settings.py        # 配置文件
-│
-├── ui/
-│   └── main_window.py     # 主窗口
-│
-├── services/
-│   ├── market_service.py      # 市场数据服务
-│   ├── history_service.py     # 历史行情服务
-│   ├── board_service.py       # 板块服务
-│   ├── finance_service.py     # 财务服务
-│   └── shareholder_service.py # 股东服务
-│
-├── data/
-│   ├── akshare_client.py  # AKShare 客户端
-│   └── models.py          # 数据库模型
-│
-├── workers/
-│   ├── market_worker.py   # 市场数据 Worker
-│   └── history_worker.py  # 历史数据 Worker
-│
-├── widgets/
-│   ├── stock_table.py     # 股票表格组件
-│   └── kline_chart.py     # K 线图组件
-│
-└── utils/
-    ├── logger.py          # 日志工具
-    ├── formatter.py       # 格式化工具
-    └── constants.py       # 常量定义
+├── config/           # 配置模块
+│   ├── settings.py   # 全局配置
+│   └── settings.yaml # YAML 配置文件
+├── core/             # 核心引擎
+│   ├── ai/          # AI 服务
+│   │   └── gateway.py
+│   └── quant/       # 量化引擎
+│       ├── factor_engine.py  # 因子计算
+│       ├── scoring_model.py  # 评分模型
+│       └── nlp_parser.py     # NLP 解析
+├── data/            # 数据层
+│   ├── db/         # 数据库
+│   │   ├── models.py
+│   │   └── database.py
+│   └── akshare_client.py
+├── services/        # 业务服务层
+├── ui/             # 界面
+│   ├── main_window.py
+│   └── pages/
+├── widgets/        # 自定义控件
+├── workers/        # 后台工作线程
+├── utils/          # 工具函数
+├── logs/           # 日志目录
+├── main.py         # 程序入口
+└── requirements.txt
 ```
 
-## 使用说明
+## 使用示例
 
-### 查看行情
-1. 启动程序后自动加载全部 A 股实时行情
-2. 点击表头可排序
-3. 双击股票查看 K 线图
+### 自然语言选股
 
-### 搜索股票
-在搜索框输入股票代码或名称，按回车搜索
+在选股页面输入：
+```
+帮我找出 ROE 大于 15%，净利润增长超过 20%，PE 低于 30，股东人数连续下降的股票
+```
 
-### 查看 K 线
-1. 双击股票进入详情页
-2. 切换日/周/月周期
-3. 切换前复权/后复权/不复权
+系统会自动解析条件并筛选股票。
+
+### 个股 AI 分析
+
+选中股票后点击"AI 分析"，获取：
+- 投资逻辑摘要
+- 基本面分析
+- 估值分析
+- 技术趋势
+- 筹码分析
+- 风险提示
+- AI 综合评级
+
+## 评分说明
+
+| 总分 | 评级 | 说明 |
+|------|------|------|
+| ≥90 | 强 | 各项指标优秀，强烈推荐关注 |
+| ≥80 | 较强 | 多数指标良好，建议重点关注 |
+| ≥70 | 中等 | 整体表现一般，可适度关注 |
+| ≥60 | 较弱 | 存在明显短板，谨慎对待 |
+| <60 | 弱 | 多项指标较差，建议回避 |
 
 ## 注意事项
 
-- 首次运行需要安装依赖包
-- 需要网络连接获取数据
-- 数据来源于 AKShare，请遵守相关使用条款
+1. 本工具仅供学习研究使用，不构成投资建议
+2. 股市有风险，投资需谨慎
+3. AI 分析基于历史数据，不保证未来表现
+4. 请合理使用 AI 调用额度
 
 ## 开发计划
 
-- [ ] 行业/概念板块完整功能
-- [ ] 财务数据展示
-- [ ] 股东人数分析
-- [ ] 条件选股器
-- [ ] 数据持久化优化
+- [ ] 完整的 K 线图组件
+- [ ] 实时行情推送
 - [ ] 更多技术指标
+- [ ] 回测功能
+- [ ] 自选股管理
+- [ ] 预警通知
 
 ## License
 
-MIT
+MIT License
